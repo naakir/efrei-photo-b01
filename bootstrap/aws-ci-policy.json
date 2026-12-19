@@ -21,7 +21,9 @@
                 "ecr:PutImage",
                 "ecr:BatchGetImage",
                 "ecr:GetDownloadUrlForLayer",
-                "ecr:DescribeImages"
+                "ecr:DescribeImages",
+                "ecr:GetRepositoryPolicy",
+                "ecr:SetRepositoryPolicy"
             ],
             "Effect": "Allow",
             "Resource": "arn:aws:ecr:eu-north-1:YOUR_ACCOUNT:repository/photolab-b01",

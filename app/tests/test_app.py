@@ -31,7 +31,7 @@ def upload(c,**extra):
 
 def test_complete_private_photo_roundtrip(client):
     r=upload(client);assert r.status_code==201
-    item=r.json();assert item['thumbnail_width']==999 and item['thumbnail_height']==256
+    item=r.json();assert item['thumbnail_width']==512 and item['thumbnail_height']==256
     store=get_store();assert len(store.objects)==2
     assert store.get_object(item['original_key'])==picture()
     h={'X-Lab-Token':TOKEN}
