@@ -1,0 +1,103 @@
+{
+    "Statement": [
+        {
+            "Action": "sts:GetCallerIdentity",
+            "Effect": "Allow",
+            "Resource": "*",
+            "Sid": "ReplaceYourAccountPlaceholderBeforeUse"
+        },
+        {
+            "Action": "ecr:GetAuthorizationToken",
+            "Effect": "Allow",
+            "Resource": "*",
+            "Sid": "EcrAuthToken"
+        },
+        {
+            "Action": [
+                "ecr:BatchCheckLayerAvailability",
+                "ecr:InitiateLayerUpload",
+                "ecr:UploadLayerPart",
+                "ecr:CompleteLayerUpload",
+                "ecr:PutImage",
+                "ecr:BatchGetImage",
+                "ecr:GetDownloadUrlForLayer",
+                "ecr:DescribeImages"
+            ],
+            "Effect": "Allow",
+            "Resource": "arn:aws:ecr:eu-north-1:YOUR_ACCOUNT:repository/photolab-b01",
+            "Sid": "EcrPublishLabImageOnly"
+        },
+        {
+            "Action": [
+                "cloudformation:CreateStack",
+                "cloudformation:UpdateStack",
+                "cloudformation:DeleteStack",
+                "cloudformation:DescribeStacks",
+                "cloudformation:DescribeStackEvents",
+                "cloudformation:DescribeStackResources",
+                "cloudformation:GetTemplate",
+                "cloudformation:ValidateTemplate",
+                "cloudformation:TagResource",
+                "cloudformation:UntagResource"
+            ],
+            "Effect": "Allow",
+            "Resource": "arn:aws:cloudformation:eu-north-1:YOUR_ACCOUNT:stack/photolab-v3-b01/*",
+            "Sid": "CloudFormationLabStackOnly"
+        },
+        {
+            "Action": [
+                "lambda:CreateFunction",
+                "lambda:UpdateFunctionCode",
+                "lambda:UpdateFunctionConfiguration",
+                "lambda:DeleteFunction",
+                "lambda:GetFunction",
+                "lambda:GetFunctionConfiguration",
+                "lambda:AddPermission",
+                "lambda:RemovePermission",
+                "lambda:GetPolicy",
+                "lambda:CreateFunctionUrlConfig",
+                "lambda:UpdateFunctionUrlConfig",
+                "lambda:DeleteFunctionUrlConfig",
+                "lambda:GetFunctionUrlConfig",
+                "lambda:PutFunctionConcurrency",
+                "lambda:DeleteFunctionConcurrency",
+                "lambda:TagResource",
+                "lambda:UntagResource",
+                "lambda:ListTags"
+            ],
+            "Effect": "Allow",
+            "Resource": [
+                "arn:aws:lambda:eu-north-1:YOUR_ACCOUNT:function:efrei-photo-v3-b01",
+                "arn:aws:lambda:eu-north-1:YOUR_ACCOUNT:function:efrei-photo-v3-b01:*"
+            ],
+            "Sid": "LambdaV3FunctionOnly"
+        },
+        {
+            "Action": "iam:PassRole",
+            "Condition": {
+                "StringEquals": {
+                    "iam:PassedToService": "lambda.amazonaws.com"
+                }
+            },
+            "Effect": "Allow",
+            "Resource": "arn:aws:iam::YOUR_ACCOUNT:role/efrei-photo-v3-runtime-b01",
+            "Sid": "PassOnlyV3RuntimeRoleToLambda"
+        },
+        {
+            "Action": "iam:GetRole",
+            "Effect": "Allow",
+            "Resource": "arn:aws:iam::YOUR_ACCOUNT:role/efrei-photo-v3-runtime-b01",
+            "Sid": "ReadV3RuntimeRoleForCloudFormation"
+        },
+        {
+            "Action": [
+                "logs:DescribeLogGroups",
+                "logs:DeleteLogGroup"
+            ],
+            "Effect": "Allow",
+            "Resource": "arn:aws:logs:eu-north-1:YOUR_ACCOUNT:log-group:/aws/lambda/efrei-photo-v3-b01:*",
+            "Sid": "V3LogGroupCleanup"
+        }
+    ],
+    "Version": "2012-10-17"
+}

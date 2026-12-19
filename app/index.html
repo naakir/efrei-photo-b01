@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EFREI Photo Lab</title><style>[hidden]{display:none!important}body{font:17px/1.6 system-ui;max-width:820px;margin:50px auto;padding:0 24px;color:#163044}h1{color:#007b7c}label{display:block;margin:18px 0}input[type=password]{width:100%;padding:10px;box-sizing:border-box}button{padding:10px 20px;background:#007b7c;color:white;border:0;border-radius:4px;cursor:pointer;margin:8px 8px 8px 0}button:disabled{opacity:.5}pre{white-space:pre-wrap;background:#eef3f6;padding:20px;font-size:13px}img{max-width:100%;border:1px solid #ccdbe2}small{color:#607482}</style><h1>EFREI Photo Lab</h1><p>Upload a PNG/JPEG (2 MiB maximum, 12 million pixels). The service saves the original, creates a thumbnail and writes metadata.</p><small>Use the supplied synthetic test picture. This is a temporary classroom service.</small><label>Lab token <input id="token" type="password" autocomplete="off" placeholder="Token configured in your service, never your cloud credentials"></label><label>Picture <input id="file" type="file" accept="image/png,image/jpeg"></label><label id="gray-label" hidden><input id="gray" type="checkbox"> Make a grayscale thumbnail (v2)</label><button id="upload">Upload and process</button><button id="analyze" hidden disabled>Analyse with GenAI (v3)</button><p id="status" role="status">Loading service information…</p><img id="preview" hidden alt="Processed thumbnail"><pre id="result">No photo uploaded yet.</pre><script>
+let photoId=null,objectUrl=null;
+const $=id=>document.getElementById(id);
+const headers=()=>({'X-Lab-Token':$('token').value});
+fetch('health').then(r=>r.json()).then(j=>{$('status').textContent=`${j.version}, backend: ${j.backend}`;$('gray-label').hidden=!j.grayscale_enabled;$('analyze').hidden=!j.genai_enabled;}).catch(()=>{$('status').textContent='Cannot reach /health';});
+$('upload').onclick=async()=>{
+ const file=$('file').files[0];if(!file)return alert('Choose a picture.');if(file.size>2*1024*1024)return alert('Maximum 2 MiB.');
+ $('upload').disabled=true;$('analyze').disabled=true;photoId=null;$('status').textContent='Processing…';
+ try{
+  const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  const r=await fetch('upload',{method:'POST',headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify({image_base64:btoa(binary),grayscale:$('gray').checked})});
+  const record=await r.json();if(!r.ok)throw new Error(JSON.stringify(record));photoId=record.id;$('result').textContent=JSON.stringify(record,null,2);
+  const thumb=await fetch(`photos/${photoId}/thumbnail`,{headers:headers()});if(!thumb.ok)throw new Error('Thumbnail retrieval failed');
+  if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(await thumb.blob());$('preview').src=objectUrl;$('preview').hidden=false;
+  $('status').textContent='Saved and processed. Check your private storage and metadata database.';$('analyze').disabled=false;
+ }catch(e){$('status').textContent=e.message;}finally{$('upload').disabled=false;}
+};
+$('analyze').onclick=async()=>{
+ if(!photoId)return;$('analyze').disabled=true;$('status').textContent='Calling the GenAI service…';
+ try{const r=await fetch(`photos/${photoId}/analyse`,{method:'POST',headers:headers()});const j=await r.json();if(!r.ok)throw new Error(JSON.stringify(j));$('result').textContent=JSON.stringify(j,null,2);$('status').textContent='Analysis saved with the photo metadata.';}catch(e){$('status').textContent=e.message;}finally{$('analyze').disabled=false;}
+};
+</script></html>

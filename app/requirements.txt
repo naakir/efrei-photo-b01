@@ -1,0 +1,2 @@
+# Azure remote build reads this filename.
+-r requirements-azure.txt

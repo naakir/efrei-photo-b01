@@ -1,0 +1,112 @@
+name: Photo Lab AWS
+
+# Tests run on every PR and push. Deployment runs only from main (or a manual
+# dispatch), never from a pull request, and only after the test job passes.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install -r app/requirements-dev.txt
+
+      - name: Run tests (memory backend, fake GenAI provider)
+        working-directory: app
+        run: python -m pytest -q
+
+  deploy:
+    name: Deploy V3 to AWS
+    needs: test
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    environment: lab-aws
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: photo-lab-aws-deploy
+      cancel-in-progress: false
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY || 'photolab-b01' }}
+      STACK_NAME: ${{ vars.STACK_NAME || 'photolab-v3-b01' }}
+      GROUP_ID: ${{ vars.GROUP_ID || 'b01' }}
+      PHOTO_BUCKET: ${{ vars.PHOTO_BUCKET || 'efrei-photo-b01-demo' }}
+      PHOTO_TABLE: ${{ vars.PHOTO_TABLE || 'efrei-photo-b01-demo' }}
+      BEDROCK_MODEL_ID: ${{ vars.BEDROCK_MODEL_ID || 'eu.anthropic.claude-haiku-4-5-20251001-v1:0' }}
+      FUNCTION_NAME: efrei-photo-v3-b01
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # OIDC: GitHub mints a short-lived token, AWS exchanges it for the
+      # pipeline role. No AWS access key is stored in GitHub.
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push AMD64 image tagged with the Git SHA
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          IMAGE="$REGISTRY/$ECR_REPOSITORY:$GITHUB_SHA"
+          docker buildx build \
+            --platform linux/amd64 \
+            --provenance=false \
+            --file app/Dockerfile.aws \
+            --tag "$IMAGE" \
+            --push \
+            app
+          DIGEST="$(aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=$GITHUB_SHA" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)"
+          test -n "$DIGEST" && test "$DIGEST" != "None"
+          echo "IMAGE_URI=$REGISTRY/$ECR_REPOSITORY@$DIGEST" >> "$GITHUB_ENV"
+          echo "Deployed image: $REGISTRY/$ECR_REPOSITORY@$DIGEST"
+
+      - name: Deploy image by digest through CloudFormation
+        id: deploy
+        env:
+          RUNTIME_ROLE_ARN: ${{ vars.RUNTIME_ROLE_ARN }}
+          LAB_ACCESS_TOKEN: ${{ secrets.LAB_ACCESS_TOKEN }}
+        run: |
+          pip install "boto3>=1.35,<2"
+          python tools/deploy_aws.py
+
+      - name: Smoke test (real storage write/read, no paid GenAI call)
+        env:
+          PHOTO_LAB_URL: ${{ steps.deploy.outputs.url }}
+          LAB_ACCESS_TOKEN: ${{ secrets.LAB_ACCESS_TOKEN }}
+        run: python tools/smoke.py

@@ -1,0 +1,5 @@
+-r requirements-common.txt
+azure-functions>=1.21,<2
+azure-identity>=1.19,<2
+azure-storage-blob>=12.24,<13
+azure-cosmos>=4.9,<5

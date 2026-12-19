@@ -1,0 +1,128 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  EFREI Photo Lab V3 (group b01): separate containerised Lambda with a public
+  Function URL, reusing the existing V1/V2 S3 bucket and DynamoDB table.
+  This stack creates ONLY the V3 compute and its endpoint. It does not create
+  or delete the photo bucket, the metadata table or the ECR repository, so
+  deleting this stack must not delete photo data.
+
+Parameters:
+  ImageUri:
+    Type: String
+    Description: ECR image URI pinned by digest, e.g. ACCOUNT.dkr.ecr.eu-north-1.amazonaws.com/photolab-b01@sha256:...
+  RuntimeRoleArn:
+    Type: String
+    Description: ARN of the dedicated V3 runtime role (efrei-photo-v3-runtime-b01), prepared in IAM.
+  LabAccessToken:
+    Type: String
+    NoEcho: true
+    MinLength: 24
+    Description: Application lab token protecting photo operations (GitHub environment secret).
+  FunctionName:
+    Type: String
+    Default: efrei-photo-v3-b01
+    Description: Name of the separate V3 Lambda function (V1/V2 are untouched).
+  PhotoBucket:
+    Type: String
+    Default: efrei-photo-b01-demo
+    Description: Existing private S3 bucket from V1/V2.
+  PhotoTable:
+    Type: String
+    Default: efrei-photo-b01-demo
+    Description: Existing DynamoDB metadata table from V1/V2.
+  BedrockModelId:
+    Type: String
+    Default: eu.anthropic.claude-haiku-4-5-20251001-v1:0
+    Description: Approved vision model / inference profile ID for Bedrock Converse.
+  GroupId:
+    Type: String
+    Default: b01
+  ReservedConcurrentExecutions:
+    Type: Number
+    Default: -1
+    Description: >
+      Reserved concurrency cap. -1 (default) means no reservation: this
+      account could not reserve 2 executions in V2 without dropping
+      unreserved concurrency below its minimum, so the cap is opt-in.
+
+Conditions:
+  HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrentExecutions, -1]]
+
+Resources:
+  PhotoFunctionV3:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Ref FunctionName
+      Description: EFREI Photo Lab V3 - GenAI image analysis (group b01)
+      PackageType: Image
+      Code:
+        ImageUri: !Ref ImageUri
+      Role: !Ref RuntimeRoleArn
+      Architectures:
+        - x86_64
+      MemorySize: 1024
+      Timeout: 60
+      ReservedConcurrentExecutions: !If
+        - HasReservedConcurrency
+        - !Ref ReservedConcurrentExecutions
+        - !Ref AWS::NoValue
+      Environment:
+        Variables:
+          PHOTO_BACKEND: aws
+          PHOTO_BUCKET: !Ref PhotoBucket
+          PHOTO_TABLE: !Ref PhotoTable
+          APP_VERSION: v3
+          GENAI_ENABLED: "true"
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          LAB_ACCESS_TOKEN: !Ref LabAccessToken
+      Tags:
+        - Key: course
+          Value: UE3.5
+        - Key: group
+          Value: !Ref GroupId
+        - Key: version
+          Value: v3
+
+  PhotoFunctionUrlV3:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt PhotoFunctionV3.Arn
+      AuthType: NONE
+      Cors:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+        AllowHeaders:
+          - content-type
+          - x-lab-token
+
+  # Public Function URL needs both invocation permissions. The URL itself is
+  # intentional; the application protects photo operations with X-Lab-Token.
+  InvokeFunctionUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref PhotoFunctionV3
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  InvokeFunctionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref PhotoFunctionV3
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  FunctionName:
+    Description: V3 Lambda function name
+    Value: !Ref PhotoFunctionV3
+  Url:
+    Description: Public V3 Function URL (photo operations require X-Lab-Token)
+    Value: !GetAtt PhotoFunctionUrlV3.FunctionUrl
+  FunctionArn:
+    Description: V3 Lambda function ARN
+    Value: !GetAtt PhotoFunctionV3.Arn
